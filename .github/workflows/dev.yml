@@ -65,3 +65,11 @@ jobs:
           terraform fmt -check
           terraform init -backend=false -input=false
           terraform validate
+      - name: Construir imagen backend
+        run: docker build -f Dockerfile.backend -t citas-backend:test .
+      - name: Construir imagen frontend
+        run: |
+          docker build -f Dockerfile.frontend -t citas-frontend:test \
+            --build-arg NEXT_PUBLIC_API_URL=/backend \
+            --build-arg NEXT_PUBLIC_SUPABASE_URL=https://example.supabase.co \
+            --build-arg NEXT_PUBLIC_SUPABASE_ANON_KEY=test-anon-key .
