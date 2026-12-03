@@ -73,6 +73,7 @@ jobs:
 
   deploy:
     needs: publish
+    if: ${{ vars.ENABLE_DEPLOY == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
     concurrency:

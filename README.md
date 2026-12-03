@@ -25,6 +25,8 @@ En **Settings → Secrets and variables → Actions**, configura:
 
 El bucket privado `TF_STATE_BUCKET` debe existir antes del primer despliegue. El estado se guarda en `citas-medicas/terraform.tfstate`, separado del proyecto de estacionamiento. Nunca subas las claves privadas ni archivos `.env` al repositorio.
 
+Cuando todos los secretos estén configurados, crea la variable de repositorio `ENABLE_DEPLOY=true`. Desde entonces, cada push a `main` despliega la VM. Mientras falten credenciales, `main` publica las imágenes y deja el job `deploy` omitido. Para ejecutar el despliegue sin otro commit, usa **Actions → Publicar MAIN en OCI → Run workflow** tras activar la variable.
+
 ## Infraestructura y acceso
 
 Terraform crea una VCN, subred pública, gateway, reglas de red, IP pública y VM Ubuntu 24.04. La forma configurada es `VM.Standard.A2.Flex` con 1 OCPU y 4 GB; **genera cargos en OCI mientras esté activa**. Ansible instala Docker, Git, UFW, iptables, XFCE y VNC, y arranca `backend`, `frontend`, `gateway` y `cloudflare` con Docker Compose.
