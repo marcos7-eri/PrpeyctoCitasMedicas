@@ -1,0 +1,99 @@
+---
+- hosts: all
+  become: true
+  vars:
+    ansible_ssh_common_args: '-o StrictHostKeyChecking=accept-new'
+  tasks:
+    - name: Comprobar datos del despliegue
+      assert:
+        that:
+          - dockerhub_username is defined
+          - runtime_env_file is defined
+    - name: Retirar reglas persistentes que interfieren con UFW
+      apt: { name: iptables-persistent, state: absent }
+    - name: Instalar Docker, Git, firewall y escritorio remoto
+      apt:
+        name: [docker.io, docker-compose-v2, git, ufw, iptables, tigervnc-standalone-server, xfce4, xfce4-terminal, dbus-x11, novnc, websockify]
+        update_cache: true
+        install_recommends: false
+        state: present
+    - name: Activar Docker
+      service: { name: docker, state: started, enabled: true }
+    - name: Permitir SSH
+      community.general.ufw: { rule: allow, port: '22', proto: tcp }
+    - name: Permitir HTTP
+      community.general.ufw: { rule: allow, port: '80', proto: tcp }
+    - name: Permitir HTTPS
+      community.general.ufw: { rule: allow, port: '443', proto: tcp }
+    - name: Activar UFW
+      community.general.ufw: { state: enabled, policy: deny }
+    - name: Instalar reglas iptables para puertos web
+      copy:
+        src: files/citas-firewall.sh
+        dest: /usr/local/sbin/citas-firewall.sh
+        mode: '0755'
+      notify: Reiniciar reglas web
+    - name: Registrar servicio de reglas web
+      copy:
+        src: files/citas-firewall.service
+        dest: /etc/systemd/system/citas-firewall.service
+        mode: '0644'
+      notify: Reiniciar reglas web
+    - name: Activar reglas web al arrancar
+      systemd: { name: citas-firewall, state: started, enabled: true, daemon_reload: true }
+    - name: Crear directorio VNC del usuario
+      file: { path: /home/ubuntu/.vnc, state: directory, owner: ubuntu, group: ubuntu, mode: '0700' }
+    - name: Configurar sesión XFCE
+      copy:
+        src: files/xstartup
+        dest: /home/ubuntu/.vnc/xstartup
+        owner: ubuntu
+        group: ubuntu
+        mode: '0755'
+      notify: Reiniciar VNC
+    - name: Registrar servicio VNC
+      copy:
+        src: files/citas-vnc.service
+        dest: /etc/systemd/system/citas-vnc.service
+        mode: '0644'
+      notify: Reiniciar VNC
+    - name: Registrar acceso web a VNC
+      copy:
+        src: files/citas-novnc.service
+        dest: /etc/systemd/system/citas-novnc.service
+        mode: '0644'
+      notify: Reiniciar noVNC
+    - name: Activar VNC
+      systemd: { name: citas-vnc, state: started, enabled: true, daemon_reload: true }
+    - name: Activar noVNC
+      systemd: { name: citas-novnc, state: started, enabled: true, daemon_reload: true }
+    - name: Crear directorio de aplicación
+      file: { path: /opt/citas/deploy, state: directory, mode: '0755' }
+    - name: Copiar Docker Compose
+      copy:
+        src: '{{ playbook_dir }}/../../compose.yaml'
+        dest: /opt/citas/compose.yaml
+        mode: '0644'
+    - name: Copiar configuración Nginx
+      copy:
+        src: '{{ playbook_dir }}/../../deploy/nginx.conf'
+        dest: /opt/citas/deploy/nginx.conf
+        mode: '0644'
+    - name: Copiar variables privadas de ejecución
+      copy:
+        src: '{{ runtime_env_file }}'
+        dest: /opt/citas/.env
+        mode: '0600'
+      no_log: true
+    - name: Descargar y arrancar aplicación y Cloudflare
+      command: docker compose --env-file /opt/citas/.env -f /opt/citas/compose.yaml up -d --pull always
+      args:
+        chdir: /opt/citas
+      changed_when: true
+  handlers:
+    - name: Reiniciar reglas web
+      systemd: { name: citas-firewall, state: restarted, daemon_reload: true }
+    - name: Reiniciar VNC
+      systemd: { name: citas-vnc, state: restarted, daemon_reload: true }
+    - name: Reiniciar noVNC
+      systemd: { name: citas-novnc, state: restarted, daemon_reload: true }

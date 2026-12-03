@@ -34,5 +34,14 @@ services:
     networks:
       - citas
 
+  cloudflare:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate --url http://gateway:80
+    depends_on:
+      - gateway
+    networks:
+      - citas
+
 networks:
   citas:

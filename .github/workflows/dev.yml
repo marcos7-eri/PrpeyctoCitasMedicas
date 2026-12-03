@@ -1,0 +1,67 @@
+name: Pruebas DEV
+
+on:
+  workflow_call:
+  push:
+    branches: [dev]
+  pull_request:
+    branches: [dev, main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+      - name: Instalar dependencias del backend
+        run: npm ci --prefix backend
+      - name: Instalar dependencias del frontend y Cypress
+        run: npm ci --prefix frontend
+      - name: 1. Pruebas unitarias
+        run: npm run test:unit --prefix backend
+      - name: 2. Pruebas de integración
+        run: npm run test:integration --prefix backend
+      - name: Compilar backend
+        run: npm run build --prefix backend
+      - name: Compilar frontend para E2E
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: test-anon-key
+          NEXT_PUBLIC_API_URL: /backend
+        run: npm run build --prefix frontend
+      - name: 3. Pruebas E2E en navegador
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: test-anon-key
+          NEXT_PUBLIC_API_URL: /backend
+        run: |
+          npm run start --prefix frontend > /tmp/citas-next.log 2>&1 &
+          for i in {1..40}; do
+            if curl --silent --fail http://127.0.0.1:3000/login > /dev/null; then break; fi
+            sleep 3
+          done
+          curl --silent --fail http://127.0.0.1:3000/login > /dev/null
+          npm run test:e2e --prefix frontend
+      - name: Validar Docker Compose
+        env:
+          DOCKERHUB_USERNAME: ejemplo
+          SUPABASE_URL: https://example.supabase.co
+          SUPABASE_SERVICE_ROLE_KEY: test-only
+        run: docker compose -f compose.yaml config --quiet
+      - uses: hashicorp/setup-terraform@v3
+      - name: Validar Terraform
+        working-directory: infra/terraform
+        run: |
+          terraform fmt -check
+          terraform init -backend=false -input=false
+          terraform validate

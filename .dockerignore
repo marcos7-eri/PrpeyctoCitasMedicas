@@ -10,3 +10,7 @@
 !**/.env.docker.example
 UNIDAD 1.pdf
 CitasMovil
+.cypress-cache
+frontend/cypress/screenshots
+frontend/cypress/videos
+infra/terraform/.terraform

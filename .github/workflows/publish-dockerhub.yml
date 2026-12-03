@@ -1,4 +1,4 @@
-name: Publicar imágenes en Docker Hub
+name: Publicar MAIN en OCI
 
 on:
   push:
@@ -10,7 +10,11 @@ permissions:
   contents: read
 
 jobs:
+  test:
+    uses: ./.github/workflows/dev.yml
+
   publish:
+    needs: test
     name: Construir y publicar frontend y backend
     runs-on: ubuntu-latest
     steps:
@@ -66,3 +70,100 @@ jobs:
           tags: |
             ${{ secrets.DOCKERHUB_USERNAME }}/citasmedicas-frontend:latest
             ${{ secrets.DOCKERHUB_USERNAME }}/citasmedicas-frontend:${{ github.sha }}
+
+  deploy:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    concurrency:
+      group: citas-medicas-terraform
+      cancel-in-progress: false
+    env:
+      OCI_TENANCY_OCID: ${{ secrets.OCI_TENANCY_OCID }}
+      OCI_USER_OCID: ${{ secrets.OCI_USER_OCID }}
+      OCI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
+      OCI_API_PRIVATE_KEY: ${{ secrets.OCI_API_PRIVATE_KEY }}
+      OCI_PRIVATE_KEY_PATH: /home/runner/.oci/oci_api_key.pem
+      OCI_REGION: ${{ vars.OCI_REGION || 'sa-saopaulo-1' }}
+      OCI_NAMESPACE: ${{ secrets.OCI_NAMESPACE }}
+      TF_VAR_region: ${{ vars.OCI_REGION || 'sa-saopaulo-1' }}
+      TF_VAR_compartment_ocid: ${{ secrets.OCI_COMPARTMENT_OCID }}
+      TF_VAR_ssh_public_key: ${{ secrets.SSH_PUBLIC_KEY }}
+      TF_STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
+      SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - name: Comprobar secretos de infraestructura
+        run: |
+          for name in OCI_TENANCY_OCID OCI_USER_OCID TF_VAR_compartment_ocid OCI_FINGERPRINT OCI_API_PRIVATE_KEY OCI_NAMESPACE TF_VAR_ssh_public_key TF_STATE_BUCKET SSH_PRIVATE_KEY SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY; do
+            test -n "${!name}" || { echo "::error::Falta $name"; exit 1; }
+          done
+      - name: Instalar Ansible
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ansible
+          ansible-galaxy collection install community.general
+      - name: Preparar claves SSH y OCI
+        run: |
+          umask 077
+          mkdir -p ~/.ssh ~/.oci
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
+          printf '%s\n' "$OCI_API_PRIVATE_KEY" > ~/.oci/oci_api_key.pem
+      - name: Crear o actualizar VM, subred e IP pública
+        id: terraform
+        working-directory: infra/terraform
+        run: |
+          set -euo pipefail
+          terraform init -input=false -backend-config="bucket=$TF_STATE_BUCKET" -backend-config="namespace=$OCI_NAMESPACE" -backend-config="key=citas-medicas/terraform.tfstate" -backend-config="region=$OCI_REGION" -backend-config="tenancy_ocid=$OCI_TENANCY_OCID" -backend-config="user_ocid=$OCI_USER_OCID" -backend-config="fingerprint=$OCI_FINGERPRINT" -backend-config="private_key_path=$OCI_PRIVATE_KEY_PATH"
+          terraform apply -auto-approve -input=false -no-color 2>&1 | tee /tmp/citas-apply.log
+          IP=$(terraform output -raw public_ip)
+          test -n "$IP"
+          echo "public_ip=$IP" >> "$GITHUB_OUTPUT"
+      - name: Preparar variables privadas de contenedores
+        run: |
+          umask 077
+          {
+            printf 'DOCKERHUB_USERNAME=%s\n' "$DOCKERHUB_USERNAME"
+            printf 'SUPABASE_URL=%s\n' "$SUPABASE_URL"
+            printf 'SUPABASE_SERVICE_ROLE_KEY=%s\n' "$SUPABASE_SERVICE_ROLE_KEY"
+            printf 'GROQ_API_KEY=%s\n' "$GROQ_API_KEY"
+          } > "$RUNNER_TEMP/citas.env"
+      - name: Configurar VM y desplegar con Ansible
+        env:
+          IP: ${{ steps.terraform.outputs.public_ip }}
+        run: |
+          for i in {1..60}; do
+            if timeout 3 bash -c "</dev/tcp/$IP/22" 2>/dev/null; then break; fi
+            sleep 10
+          done
+          timeout 3 bash -c "</dev/tcp/$IP/22"
+          ansible-playbook -i "$IP," -u ubuntu --private-key ~/.ssh/id_ed25519 infra/ansible/site.yml -e "dockerhub_username=$DOCKERHUB_USERNAME runtime_env_file=$RUNNER_TEMP/citas.env"
+          rm -f "$RUNNER_TEMP/citas.env"
+      - name: Comprobar aplicación y URL HTTPS
+        env:
+          IP: ${{ steps.terraform.outputs.public_ip }}
+        run: |
+          for i in {1..30}; do
+            if curl --silent --fail "http://$IP/backend/api/health" > /dev/null; then break; fi
+            sleep 5
+          done
+          curl --silent --fail "http://$IP/backend/api/health" > /dev/null
+          echo "Aplicación HTTP: http://$IP/" >> "$GITHUB_STEP_SUMMARY"
+          URL=''
+          for i in {1..12}; do
+            URL=$(ssh -o StrictHostKeyChecking=accept-new -i ~/.ssh/id_ed25519 "ubuntu@$IP" 'sudo docker compose --env-file /opt/citas/.env -f /opt/citas/compose.yaml logs cloudflare 2>&1' | grep -oE 'https://[a-z-]+\.trycloudflare\.com' | head -n 1 || true)
+            if [ -n "$URL" ]; then break; fi
+            sleep 5
+          done
+          test -n "$URL" || { echo '::error::Cloudflare no generó una URL'; exit 1; }
+          for i in {1..12}; do
+            if curl --silent --fail "$URL/backend/api/health" > /dev/null; then break; fi
+            sleep 5
+          done
+          curl --silent --fail "$URL/backend/api/health" > /dev/null
+          echo "Aplicación HTTPS temporal: $URL" >> "$GITHUB_STEP_SUMMARY"

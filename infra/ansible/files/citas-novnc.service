@@ -1,0 +1,14 @@
+[Unit]
+Description=Citas Medicas browser VNC gateway (local only)
+After=citas-vnc.service
+Requires=citas-vnc.service
+
+[Service]
+Type=simple
+User=ubuntu
+ExecStart=/usr/bin/websockify --web=/usr/share/novnc 127.0.0.1:6080 127.0.0.1:5901
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

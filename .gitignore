@@ -22,6 +22,12 @@ backend/dist/
 # Logs
 *.log
 npm-debug.log*
+.cypress-cache/
+frontend/cypress/screenshots/
+frontend/cypress/videos/
+infra/terraform/.terraform/
+infra/terraform/terraform.tfstate*
+infra/terraform/*.tfvars
 
 # OS
 .DS_Store

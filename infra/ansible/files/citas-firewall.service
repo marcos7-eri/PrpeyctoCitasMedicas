@@ -1,0 +1,12 @@
+[Unit]
+Description=Allow HTTP and HTTPS through OCI host iptables
+After=ufw.service
+Wants=ufw.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/citas-firewall.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
