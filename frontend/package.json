@@ -6,7 +6,24 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "test:e2e": "cypress run --browser electron --spec cypress/e2e/login.feature,cypress/e2e/acceso.feature",
+    "lint": "next lint",
+    "cy:login:chrome": "cypress run --browser chrome --spec cypress/e2e/login.feature",
+    "cy:citas:chrome": "cypress run --browser chrome --spec cypress/e2e/admin-citas.feature",
+    "cy:login:firefox": "cypress run --browser firefox --spec cypress/e2e/login.feature",
+    "cy:citas:firefox": "cypress run --browser firefox --spec cypress/e2e/admin-citas.feature",
+    "cy:login:edge": "cypress run --browser edge --spec cypress/e2e/login.feature",
+    "cy:citas:edge": "cypress run --browser edge --spec cypress/e2e/admin-citas.feature",
+    "cy:public:chrome": "cypress run --browser chrome --spec cypress/e2e/login.feature,cypress/e2e/acceso.feature",
+    "cy:public:edge": "cypress run --browser edge --spec cypress/e2e/login.feature,cypress/e2e/acceso.feature",
+    "cy:citas:crear:chrome": "cypress run --browser chrome --spec cypress/e2e/admin-citas-crear.feature",
+    "cy:citas:crear:edge": "cypress run --browser edge --spec cypress/e2e/admin-citas-crear.feature",
+    "cy:admin:chrome": "cypress run --browser chrome --spec cypress/e2e/admin-modulos.feature",
+    "cy:admin:edge": "cypress run --browser edge --spec cypress/e2e/admin-modulos.feature",
+    "cy:doctor:chrome": "cypress run --browser chrome --spec cypress/e2e/doctor-modulos.feature",
+    "cy:doctor:edge": "cypress run --browser edge --spec cypress/e2e/doctor-modulos.feature",
+    "cy:admin:flujos:chrome": "cypress run --browser chrome --spec cypress/e2e/admin-flujos.feature",
+    "cy:admin:flujos:edge": "cypress run --browser edge --spec cypress/e2e/admin-flujos.feature"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.103.3",
@@ -16,9 +33,13 @@
     "recharts": "^3.8.1"
   },
   "devDependencies": {
+    "@badeball/cypress-cucumber-preprocessor": "^28.0.1",
+    "@bahmutov/cypress-esbuild-preprocessor": "^2.2.8",
     "@types/node": "^24.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
+    "cypress": "^16.5.0",
+    "esbuild": "^0.28.2",
     "eslint": "^9.0.0",
     "eslint-config-next": "^15.3.2",
     "typescript": "^5.0.0"
